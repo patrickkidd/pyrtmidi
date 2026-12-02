@@ -22,6 +22,13 @@
 #include "PyMidiMessage.h"
 #include "pkglobals.h"
 #include <queue>
+
+#if ! PK_WINDOWS
+// Used below for the input mutex/condition and getMessage() timeouts.
+// Python.h no longer includes <sys/time.h> as of 3.13, so include them here.
+#include <pthread.h>
+#include <sys/time.h>
+#endif
   
 static PyObject *rtmidi_Error;
 
@@ -94,7 +101,7 @@ static void MidiIn_callback(double timestamp, std::vector<unsigned char> *messag
     (*outMidi->m) = inMidi;  
 
     args = Py_BuildValue("(O)", outMidi);  
-    result = PyEval_CallObject(self->callback, args);
+    result = PyObject_CallObject(self->callback, args);
     if(result == NULL)
     {
       PyThreadState_SetAsyncExc(self->calling_thread_id, 0);
@@ -530,10 +537,7 @@ static PyMethodDef MidiIn_methods[] = {
 
 
 static PyTypeObject MidiIn_type = {
-  PyObject_HEAD_INIT(NULL)
-#if ! PK_PYTHON3
-  0,                         /*ob_size*/
-#endif
+  PyVarObject_HEAD_INIT(NULL, 0)
   "midi.RtMidiIn",           /*tp_name*/
   sizeof(MidiIn), /*tp_basicsize*/
   0,                         /*tp_itemsize*/
@@ -828,10 +832,7 @@ static PyMethodDef MidiOut_methods[] = {
 
 
 static PyTypeObject MidiOut_type = {
-  PyObject_HEAD_INIT(NULL)
-#if ! PK_PYTHON3
-  0,                         /*ob_size*/
-#endif
+  PyVarObject_HEAD_INIT(NULL, 0)
   "midi.RtMidiOut",             /*tp_name*/
   sizeof(MidiOut), /*tp_basicsize*/
   0,                         /*tp_itemsize*/
@@ -905,7 +906,10 @@ PyMODINIT_FUNC PyInit__rtmidi(void)
 PyMODINIT_FUNC init_rtmidi(void) 
 #endif
 {
+#if PY_VERSION_HEX < 0x03070000
+  // Python >= 3.7 always initializes the GIL, and 3.9 deprecated this call.
   PyEval_InitThreads();
+#endif
   
   PyObject* module;
   
