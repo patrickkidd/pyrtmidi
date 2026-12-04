@@ -250,6 +250,11 @@ MidiIn_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
   self->m_q = new std::queue<MidiMessage *>;
   self->callback = 0;
   self->calling_thread_id = -1;  
+
+  // Install the internal callback once for the lifetime of the object. It
+  // either queues messages for getMessage() or passes them to the Python
+  // callback, so closePort() and cancelCallback() must not remove it.
+  self->rtmidi->setCallback(MidiIn_callback, self);
   return (PyObject *) self;
 }
   
@@ -329,7 +334,6 @@ MidiIn_openPort(MidiIn *self, PyObject *args)
     }
   }
 
-  self->rtmidi->setCallback(MidiIn_callback, self);
   self->calling_thread_id = PyThreadState_Get()->thread_id;
 
   Py_RETURN_NONE;
@@ -369,7 +373,6 @@ MidiIn_openVirtualPort(MidiIn *self, PyObject *args)
     }
   }
   
-  self->rtmidi->setCallback(MidiIn_callback, self);
   self->calling_thread_id = PyThreadState_Get()->thread_id;
   
   Py_RETURN_NONE;
@@ -415,7 +418,8 @@ MidiIn_setCallback(MidiIn *self, PyObject *args)
 static PyObject *
 MidiIn_cancelCallback(MidiIn *self, PyObject *)
 {
-  self->rtmidi->cancelCallback();
+  // Only drop the Python callback; incoming messages go back to the
+  // getMessage() queue.
   if(self->callback)
   {
     Py_DECREF(self->callback);
