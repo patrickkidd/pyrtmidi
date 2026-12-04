@@ -346,8 +346,70 @@ class TransmissionTest(unittest.TestCase):
         oq.put("done")
 
 
+class ReopenTest(unittest.TestCase):
+    """https://github.com/patrickkidd/pyrtmidi/issues/23"""
+
+    def setUp(self):
+        portName = "TestReopen.%i" % time.time()
+        # Use the port name as the client name too, so that ALSA lists the
+        # port as "<portName> <client>:<port>".
+        self.output = RtMidiOut(RtMidiOut.UNSPECIFIED, portName)
+        self.output.openVirtualPort(portName)
+        self.device = RtMidiIn()
+        self.port = None
+        for i in range(self.device.getPortCount()):
+            if self.device.getPortName(i).startswith(portName):
+                self.port = i
+                break
+        self.assertIsNotNone(self.port)
+
+    def tearDown(self):
+        self.device.closePort()
+        self.output.closePort()
+
+    def roundtrip(self, note):
+        self.output.sendMessage(MidiMessage.noteOn(1, note, 100))
+        return self.device.getMessage(1000)
+
+    def test_reopen_after_close(self):
+        for note in (60, 61, 62):
+            self.device.openPort(self.port)
+            self.assertTrue(self.device.isPortOpen())
+            msg = self.roundtrip(note)
+            self.assertTrue(msg is not None)
+            self.assertEqual(msg.getNoteNumber(), note)
+            self.device.closePort()
+            self.assertFalse(self.device.isPortOpen())
+
+    def test_getMessage_after_cancelCallback(self):
+        self.device.openPort(self.port)
+        received = []
+        self.device.setCallback(received.append)
+        self.output.sendMessage(MidiMessage.noteOn(1, 60, 100))
+        for i in range(100):
+            if received:
+                break
+            time.sleep(0.01)
+        self.assertEqual([m.getNoteNumber() for m in received], [60])
+
+        self.device.cancelCallback()
+        msg = self.roundtrip(61)
+        self.assertTrue(msg is not None)
+        self.assertEqual(msg.getNoteNumber(), 61)
+
+        received = []
+        self.device.setCallback(received.append)
+        self.output.sendMessage(MidiMessage.noteOn(1, 62, 100))
+        for i in range(100):
+            if received:
+                break
+            time.sleep(0.01)
+        self.assertEqual([m.getNoteNumber() for m in received], [62])
+
+
 if os.name == "nt":
     TransmissionTest = None
+    ReopenTest = None
 
 
 def print_ports(device):
